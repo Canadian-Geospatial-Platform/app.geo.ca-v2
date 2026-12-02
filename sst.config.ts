@@ -2,6 +2,10 @@ const GEOCORE_API_DOMAIN = "https://geocore.api.geo.ca";
 const SEMANTIC_SEARCH_URL = "https://search-recherche.geocore.api.geo.ca";
 const AWS_REGION = "ca-central-1";
 
+function isProductionStage(stage: string): boolean {
+  return stage === "production" || stage === "prod";
+}
+
 // Environment variables with defaults
 const env = {
   oidcClientId: process.env.OIDC_CLIENT_ID ?? "",
@@ -21,6 +25,7 @@ const logRetention = { retention: "1 week" } as const;
 
 export default $config({
   app(input) {
+    const isProduction = isProductionStage(input.stage);
     return {
       name: "app-geo-ca-v2",
       home: "aws",
@@ -29,15 +34,15 @@ export default $config({
           region: AWS_REGION,
         },
       },
-      removal: input.stage === "production" ? "retain" : "remove",
-      protect: input.stage === "production",
+      removal: isProduction ? "retain" : "remove",
+      protect: isProduction,
     };
   },
 
   async run() {
     const { toSecretsManagerResourceArn } =
       await import("./config/secrets-manager-policy");
-    const isProduction = $app.stage === "production";
+    const isProduction = isProductionStage($app.stage);
     const isStaging = $app.stage === "staging";
     const usePrivateKeyJwt =
       isStaging ||
@@ -57,7 +62,8 @@ export default $config({
       );
     }
 
-    const resourcePrefix = `${$app.stage}-app-geo-ca-v2`;
+    const resourceStage = isProduction ? "production" : $app.stage;
+    const resourcePrefix = `${resourceStage}-app-geo-ca-v2`;
     const userTableName = `${resourcePrefix}-users`;
     const bucketName = `${resourcePrefix}-hnap`;
 

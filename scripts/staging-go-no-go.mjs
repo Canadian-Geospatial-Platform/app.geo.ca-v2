@@ -117,9 +117,11 @@ function runAws(argsToRun) {
 }
 
 const stage = getArg('--stage', 'staging');
+const isProductionStage = stage === 'production' || stage === 'prod';
 const region = getArg('--region', 'ca-central-1');
 const baseUrl = getArg('--base-url', '');
-const envPath = resolve(getArg('--env-file', `.env.${stage}`));
+const envFileStage = isProductionStage ? 'production' : stage;
+const envPath = resolve(getArg('--env-file', `.env.${envFileStage}`));
 const skipAws = hasFlag('--skip-aws');
 
 const blockers = [];
@@ -173,7 +175,7 @@ if (!oidcCustomDomain) {
   }
 }
 
-const privateKeyRequired = stage === 'staging' || stage === 'production';
+const privateKeyRequired = stage === 'staging' || isProductionStage;
 if (privateKeyRequired && !oidcPrivateKeySecretId) {
   blockers.push(`OIDC_PRIVATE_KEY_SECRET_ID is required for stage '${stage}'.`);
 } else if (!privateKeyRequired && !oidcPrivateKeySecretId) {
@@ -240,8 +242,8 @@ if (!skipAws) {
   }
 }
 
-if (stage !== 'staging' && stage !== 'production') {
-  warnings.push(`Stage '${stage}' is not one of {staging, production}. Runtime currently enforces private_key_jwt only for those names.`);
+if (stage !== 'staging' && !isProductionStage) {
+  warnings.push(`Stage '${stage}' is not one of {staging, production, prod}. Runtime currently enforces private_key_jwt only for those names.`);
 }
 
 console.log('Checks');

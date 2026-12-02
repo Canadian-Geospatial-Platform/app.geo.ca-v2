@@ -18,3 +18,4 @@ private-key-*.pem
 public-key.pem
 certificate.crt
 certificate-*.crt
+certificate-*.pem
