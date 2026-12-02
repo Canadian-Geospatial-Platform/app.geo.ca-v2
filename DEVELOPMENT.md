@@ -198,6 +198,89 @@ Windows note: if you want to keep using the Bash commands, install OpenSSL for W
 
 The certificate must be replaced yearly.
 
+OpenSSL is optional. To check the encoding with OpenSSL, try parsing the file as PEM first:
+
+```powershell
+openssl x509 -inform PEM -in certificate-prod.crt -noout
+```
+
+If that succeeds, the certificate is PEM and does not need conversion. If it
+fails, try DER:
+
+```powershell
+openssl x509 -inform DER -in certificate-prod.crt -noout
+```
+
+If the DER check succeeds, the certificate is valid DER and should be converted
+before using it in the JSON secret below. If both checks fail, treat the file as
+invalid or an unsupported format rather than copying it into Secrets Manager.
+
+If you receive a certificate as DER (binary), convert it to PEM before copying
+it into the JSON secret format below. A `.crt` extension does not indicate
+whether a certificate is PEM or DER. Do not use `Get-Content` or copy/paste on
+a DER file; decoding binary bytes as text can produce replacement characters.
+The conversion writes a new PEM file and leaves the original unchanged.
+
+With OpenSSL, convert DER to PEM with:
+
+```powershell
+openssl x509 -inform DER -in certificate-prod.crt -out certificate-prod.pem
+```
+
+If OpenSSL is unavailable (or its installer cannot download), PowerShell 7+ can
+check the format and convert DER without changing the source file. Run this from
+the repository root:
+
+```powershell
+$inputPath = '.\certificate-prod.crt'
+$outputPath = '.\certificate-prod-converted.pem'
+$bytes = [System.IO.File]::ReadAllBytes($inputPath)
+$text = [System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+$certificate = $null
+$format = $null
+
+try {
+  try {
+    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($text)
+    $format = 'PEM'
+  } catch {
+    try {
+      $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes)
+      $format = 'DER'
+    } catch {
+      throw 'The certificate is not valid PEM or DER.'
+    }
+  }
+
+  if ($format -eq 'PEM') {
+    'Valid PEM certificate; no conversion needed.'
+  } else {
+    if (Test-Path -LiteralPath $outputPath) {
+      throw "$outputPath already exists; choose a different output path."
+    }
+    $base64 = [System.Convert]::ToBase64String(
+      $certificate.RawData,
+      [System.Base64FormattingOptions]::InsertLineBreaks
+    )
+    $pem = "-----BEGIN CERTIFICATE-----`n$base64`n-----END CERTIFICATE-----`n"
+    [System.IO.File]::WriteAllText(
+      $outputPath,
+      $pem,
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    "Valid DER certificate; converted to $outputPath."
+  }
+} finally {
+  if ($null -ne $certificate) {
+    $certificate.Dispose()
+  }
+}
+```
+
+Use the PEM text from `certificate-prod.pem` or `certificate-prod-converted.pem`
+in the JSON secret's `certificate` field. Ensure the certificate matches the
+private key.
+
 2. **Register the key material with your OIDC provider**:
 
 - Log into your OIDC provider console (CanadaLogin).
@@ -335,6 +418,11 @@ The browser sends the cookie, but static-site JavaScript never receives or inspe
 ```bash
 npx sst deploy --stage production
 ```
+
+The stage name `prod` is also treated as production: it enables production
+protection/retention and reuses the production DynamoDB table and bucket. SST
+still maintains a separate stack for the `prod` stage, so use `production` for
+the normal production deployment unless a deployment system requires `prod`.
 
 The Lambda execution role receives automatic permission to read the secret from Secrets Manager.
 
